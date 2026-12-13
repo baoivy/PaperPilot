@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "paperpilot"
+version = "0.1.0"
+description = "Agentic hybrid RAG for research paper search"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1", "uvicorn[standard]>=0.30,<1", "streamlit>=1.39,<2",
+  "pymupdf>=1.24,<2", "rank-bm25>=0.2.2,<1", "qdrant-client>=1.12,<2",
+  "sentence-transformers>=5.4,<6", "transformers>=4.51,<6", "langgraph>=0.2,<2", "langchain-core>=0.3,<2",
+  "pydantic-settings>=2.6,<3", "python-multipart>=0.0.12,<1", "httpx>=0.27,<1",
+  "langgraph-checkpoint-sqlite>=2,<4"
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9", "pytest-cov>=5,<7", "reportlab>=4,<5"]
+
+[tool.setuptools.packages.find]
+include = ["paperpilot*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

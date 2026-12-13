@@ -1,0 +1,4 @@
+[
+  {"paper_id":"graph-retrieval","title":"Graph Signals for Research Paper Retrieval","year":2024,"text":"Abstract: We study graph signals for scientific search. Our methodology combines citation graph neighborhoods with lexical retrieval. We evaluate on a citation graph dataset using recall at ten and mean reciprocal rank. Results show recall at ten improves from 0.61 to 0.72. A limitation is that newly published papers have few incoming citations and are difficult to retrieve."},
+  {"paper_id":"biomedical-retrieval","title":"Hybrid Retrieval for Biomedical Literature","year":2023,"text":"Abstract: We investigate biomedical literature retrieval. The method combines BM25 with dense sentence embeddings. We evaluate on a curated biomedical abstracts dataset using recall and precision. Results report recall of 0.84. A limitation is that domain abbreviations are ambiguous and can reduce recall."}
+]

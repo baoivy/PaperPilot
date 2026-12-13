@@ -1,0 +1,4 @@
+[
+  {"question":"Which dataset and metric were used to evaluate the graph retrieval method?","expected_terms":["citation graph","recall"],"relevant_paper_ids":["graph-retrieval"]},
+  {"question":"What limitation is reported for the biomedical retriever?","expected_terms":["abbreviation","recall"],"relevant_paper_ids":["biomedical-retrieval"]}
+]

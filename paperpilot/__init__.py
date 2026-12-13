@@ -1,0 +1,1 @@
+"""PaperPilot research paper assistant."""

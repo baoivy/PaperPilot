@@ -1,0 +1,30 @@
+# Local environments and credentials
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+.aws/
+.codex/
+.agents/
+.modal.toml
+
+# Python and test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Runtime records, model weights, and deployment smoke output
+data/
+*.sqlite
+*.sqlite-*
+*.db
+*.log
+*.gguf
+*.safetensors
+evaluation/deployment_smoke.json
