@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 
 from paperpilot.agent import ask, build_agent
-from paperpilot.answering import citations_from_hits, extractive_answer, verify_answer
+from paperpilot.answering import citations_from_hits, extractive_answer, check_citation_format
 from paperpilot.config import get_settings
 from paperpilot.models import Chunk, PaperMetadata
 from paperpilot.retrieval import PaperStore
@@ -19,9 +19,15 @@ class OfflineDiscovery:
         return []
 
 
-async def offline_planner(question, history, settings):
-    """A fixed plan for the synthetic fixture check, not an LLM evaluation."""
-    return [question], "Search the synthetic corpus for the question."
+async def offline_controller(context, settings):
+    """Scripted test policy for fixtures; production uses the LLM controller."""
+    if not context["observations"]:
+        return {"action": "search_library", "query": context["task"]}
+    return {"action": "finish", "sufficient": bool(context["evidence"])}
+
+
+async def offline_answerer(question, hits, citations, sufficient, settings):
+    return extractive_answer(question, hits, citations, sufficient)
 
 
 def reciprocal_rank(ids: list[str], relevant: set[str]) -> float:
@@ -43,7 +49,6 @@ def ndcg(ids: list[str], relevant: set[str]) -> float:
 
 def main():
     settings = get_settings()
-    settings.llm_provider = "none"  # Keep the benchmark reproducible and independent of paid/local LLM services.
     settings.allow_model_downloads = False
     settings.embedding_provider = "hashing"
     settings.reranker_enabled = False
@@ -59,7 +64,8 @@ def main():
     results = {}
     for mode in ("naive", "hybrid", "agentic_hybrid"):
         rows, latencies, answer_scores, citation_scores, paper_recall_scores, evidence_recall_scores = [], [], [], [], [], []
-        agent = build_agent(store, settings, discovery=OfflineDiscovery(), planner=offline_planner) if mode == "agentic_hybrid" else None
+        agent = build_agent(store, settings, discovery=OfflineDiscovery(), controller=offline_controller,
+                            answerer=offline_answerer) if mode == "agentic_hybrid" else None
         for case in cases:
             started = time.perf_counter()
             if agent:
@@ -68,7 +74,7 @@ def main():
                 answer_text = report.answer.lower()
                 citation_ids = [report.citations[int(n) - 1].paper_id for n in re.findall(r"\[(\d+)\]", report.answer)
                                 if 1 <= int(n) <= len(report.citations)]
-                verification_ok, _ = verify_answer(report.answer, report.citations)
+                verification_ok, _ = check_citation_format(report.answer, report.citations)
                 iterations = report.iterations
                 discovered_ids = [paper.paper_id for paper in report.papers]
                 evidence_ids = [citation.paper_id for citation in report.citations]
@@ -79,7 +85,7 @@ def main():
                 ranked = list(dict.fromkeys(h.chunk.paper_id for h in hits))
                 citation_ids = [citations[int(n) - 1].paper_id for n in re.findall(r"\[(\d+)\]", answer_text)
                                 if 1 <= int(n) <= len(citations)]
-                verification_ok, _ = verify_answer(answer_text, citations)
+                verification_ok, _ = check_citation_format(answer_text, citations)
                 iterations = 1
                 discovered_ids = ranked
                 evidence_ids = ranked

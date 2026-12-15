@@ -5,16 +5,23 @@ import requests
 import streamlit as st
 
 API = os.getenv("PAPERPILOT_API_URL", "http://localhost:8000")
+PREVIEW = os.getenv("PAPERPILOT_PREVIEW", "false").lower() == "true"
+if PREVIEW:
+    import preview_data
 
 
 @st.cache_data(ttl=30, show_spinner="Loading papers. Starting the server can take a few minutes.")
 def load_library():
+    if PREVIEW:
+        return preview_data.library()
     response = requests.get(f"{API}/papers", timeout=600)
     response.raise_for_status()
     return response.json()
 
 
 def api_post(path, **kwargs):
+    if PREVIEW:
+        return preview_data.post(path, **kwargs)
     # Complete cold-start redirects with a GET before sending a POST body.
     with st.spinner("Processing your request. Starting the server can take a few minutes."):
         requests.get(f"{API}/health", timeout=600).raise_for_status()
@@ -30,9 +37,24 @@ def render_message(message):
         report = message.get("report")
         if not report:
             return
-        st.caption(f"Confidence: {report['confidence']} · Retrieval passes: {report['iterations']}")
+        if report.get("status") == "needs_clarification":
+            st.caption("Waiting for your clarification — reply below to continue this conversation.")
+        else:
+            st.caption(f"Confidence: {report['confidence']} · Tool calls: {report['iterations']}")
+        if report.get("action_trace"):
+            with st.expander("Agent actions"):
+                for step in report["action_trace"]:
+                    st.markdown(f"**{step['action']}**")
+                    if step.get("reason"):
+                        st.caption(step["reason"])
+                    if step.get("query"):
+                        st.write(step["query"])
+                    if step.get("observation"):
+                        st.write(step["observation"])
+        if report.get("status") in {"budget_exhausted", "controller_error"}:
+            st.warning(report.get("stop_reason") or "The agent stopped before completing the request.")
         if report.get("plan"):
-            with st.expander("Research plan"):
+            with st.expander("Search queries" if report.get("action_trace") else "Research plan"):
                 if report.get("plan_rationale"):
                     st.caption(report["plan_rationale"])
                 for item in report["plan"]:
@@ -58,6 +80,11 @@ def render_message(message):
 st.set_page_config(page_title="PaperPilot", page_icon="📄", layout="wide")
 st.title("📄 PaperPilot")
 st.caption("Search and synthesize research papers with page-linked evidence.")
+if PREVIEW:
+    st.caption("Preview · Synthetic sample data · No model inference")
+    if "research_chats" not in st.session_state:
+        st.session_state["research_chats"] = preview_data.conversations()
+        st.session_state["research_session_id"] = "preview-retrieval"
 st.session_state.setdefault("research_session_id", str(uuid4()))
 st.session_state.setdefault("research_chats", {})
 chats = st.session_state["research_chats"]
@@ -80,7 +107,7 @@ with st.sidebar:
 
 with st.sidebar:
     st.header("Paper library")
-    uploads = st.file_uploader("Upload research PDFs", type=["pdf"], accept_multiple_files=True)
+    uploads = st.file_uploader("Upload research PDFs", type=["pdf"], accept_multiple_files=True, disabled=PREVIEW)
     if st.button("Ingest PDFs", disabled=not uploads):
         try:
             files = [("files", (f.name, f.getvalue(), "application/pdf")) for f in uploads]
@@ -91,11 +118,11 @@ with st.sidebar:
         except requests.RequestException as exc:
             st.error(f"Ingestion failed: {exc}")
 
-tabs = st.tabs(["Ask", "Search", "Compare", "Library"])
+tabs = st.tabs(["Ask", "Search", "Library"])
 with tabs[0]:
     chat = chats[selected_session]
     if not chat["messages"]:
-        st.info("Ask about a paper or research topic, then keep asking follow-up questions in this conversation.")
+        st.info("Ask about a paper, compare papers, or explore a research topic, then keep asking follow-up questions in this conversation.")
     for message in chat["messages"]:
         render_message(message)
     question = st.chat_input("Ask about research papers…", max_chars=2000, key=f"chat_input_{selected_session}")
@@ -135,24 +162,6 @@ with tabs[1]:
             st.error(f"Search failed: {exc}")
 
 with tabs[2]:
-    try:
-        papers = load_library()
-        choices = {f"{p['title']} ({p['year'] or 'year unknown'})": p["paper_id"] for p in papers}
-        selected = st.multiselect("Select papers to compare", list(choices))
-        if st.button("Compare papers", disabled=len(selected) < 2):
-            response = api_post("/compare", json={"paper_ids": [choices[x] for x in selected]}, timeout=90)
-            response.raise_for_status()
-            result = response.json()
-            for title, fields in result["comparison"].items():
-                st.subheader(title)
-                st.table([{"Dimension": key, "Evidence status": value} for key, value in fields.items()])
-            with st.expander("Retrieved evidence"):
-                for citation in result["citations"]:
-                    st.markdown(f"**{citation['title']}**, page {citation['page']}: {citation['passage']}")
-    except requests.RequestException:
-        st.info("The paper library is temporarily unavailable. Please retry shortly.")
-
-with tabs[3]:
     try:
         papers = load_library()
         st.metric("Indexed papers", len(papers))

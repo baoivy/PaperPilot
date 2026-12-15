@@ -4,7 +4,7 @@ Agentic RAG for research papers: discover papers, chat across PDFs, and answer w
 
 ![PaperPilot frontend preview with synthetic sample data](image.png)
 
-- **Agent:** LangGraph query planning and retrieval loop, capped at 3 passes.
+- **Agent:** An LLM controller chooses library search, online search, paper reading, clarification, or finish through LangGraph; bounded by decision and time budgets.
 - **Retrieval:** BM25 + Qwen3 Embedding 0.6B → RRF → Qwen3 Reranker 0.6B.
 - **Chat:** Streamlit conversation history and session switching; SQLite backend checkpoints.
 - **Stack:** Python 3.11+, FastAPI, Streamlit, Ollama, and optional Qdrant.
@@ -22,6 +22,7 @@ docker compose up --build
 
 Open [PaperPilot](http://localhost:8501) or [API docs](http://localhost:8000/docs).
 Configuration is in [.env.example](.env.example) and [config.py](paperpilot/config.py). The reranker downloads on its first use.
+LLM requests use Ollama's native `/api/chat`; set `PAPERPILOT_OLLAMA_BASE_URL` to the server root URL.
 
 ## Deploy on Modal
 

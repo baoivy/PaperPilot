@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from paperpilot import constants
 from paperpilot.ingestion import parse_pdf
 from paperpilot.models import Chunk, DiscoveredPaper, PaperMetadata
 from paperpilot.retrieval import PaperStore
@@ -22,7 +23,7 @@ def _abstract(inverted: dict | None) -> str | None:
         if not isinstance(positions, list):
             continue
         for position in positions:
-            if isinstance(position, int) and 0 <= position < 10000:
+            if isinstance(position, int) and 0 <= position < constants.OPENALEX_ABSTRACT_MAX_POSITION:
                 while len(words) <= position:
                     words.append("")
                 words[position] = token
@@ -36,14 +37,14 @@ def _doi(work: dict) -> str | None:
 
 
 class OpenAlexDiscovery:
-    def __init__(self, timeout: float = 8.0):
+    def __init__(self, timeout: float = constants.DEFAULT_DISCOVERY_TIMEOUT_SECONDS):
         self.timeout = timeout
 
-    async def search(self, query: str, limit: int = 5) -> list[DiscoveredPaper]:
+    async def search(self, query: str, limit: int = constants.DEFAULT_DISCOVERY_RESULTS) -> list[DiscoveredPaper]:
         try:
             async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
                 response = await client.get("https://api.openalex.org/works", params={
-                    "search": query, "per-page": min(max(limit, 1), 10),
+                    "search": query, "per-page": min(max(limit, 1), constants.OPENALEX_MAX_RESULTS_PER_REQUEST),
                     "select": "id,doi,title,publication_year,authorships,abstract_inverted_index,best_oa_location,primary_location",
                 })
                 response.raise_for_status()
@@ -83,11 +84,11 @@ async def ingest_discovered(paper: DiscoveredPaper, store: PaperStore) -> PaperM
         parsed = urlparse(paper.pdf_url)
         if parsed.scheme == "https" and parsed.hostname:
             try:
-                async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+                async with httpx.AsyncClient(timeout=constants.PDF_DOWNLOAD_TIMEOUT_SECONDS, follow_redirects=True) as client:
                     response = await client.get(paper.pdf_url)
                     response.raise_for_status()
                     data = response.content
-                if len(data) <= 25 * 1024 * 1024 and data[:4] == b"%PDF":
+                if len(data) <= constants.PDF_DOWNLOAD_MAX_BYTES and data.startswith(constants.PDF_SIGNATURE):
                     with tempfile.NamedTemporaryFile(suffix=".pdf", dir=store.root, delete=False) as handle:
                         path = Path(handle.name)
                         handle.write(data)
@@ -98,7 +99,7 @@ async def ingest_discovered(paper: DiscoveredPaper, store: PaperStore) -> PaperM
                             "authors": paper.authors or extracted.authors, "year": paper.year,
                             "doi": paper.doi, "landing_page_url": paper.landing_page_url,
                             "pdf_url": paper.pdf_url, "access_status": "full_text",
-                            "filename": paper.title[:100] + ".pdf",
+                            "filename": paper.title[:constants.DISCOVERED_PDF_FILENAME_TITLE_MAX_CHARS] + ".pdf",
                         })
                         chunks = [c.model_copy(update={"paper_id": paper.paper_id, "title": paper.title,
                             "source_type": "pdf", "source_url": paper.landing_page_url or paper.pdf_url}) for c in chunks]
@@ -120,8 +121,8 @@ async def ingest_discovered(paper: DiscoveredPaper, store: PaperStore) -> PaperM
 def add_abstract_chunk(paper: DiscoveredPaper, abstract: str | None, store: PaperStore) -> None:
     if not abstract or any(c.paper_id == paper.paper_id for c in store.chunks.values()):
         return
-    chunk_id = hashlib.sha256((paper.paper_id + ":abstract").encode()).hexdigest()[:32]
-    chunk = Chunk(chunk_id=chunk_id, paper_id=paper.paper_id, title=paper.title, page=0,
+    chunk_id = hashlib.sha256((paper.paper_id + ":abstract").encode()).hexdigest()[:constants.ABSTRACT_CHUNK_ID_HEX_CHARS]
+    chunk = Chunk(chunk_id=chunk_id, paper_id=paper.paper_id, title=paper.title, page=constants.ABSTRACT_SOURCE_PAGE,
                   text=abstract, source_type="abstract", source_url=paper.landing_page_url)
     metadata = store.get_paper(paper.paper_id)
     if metadata:

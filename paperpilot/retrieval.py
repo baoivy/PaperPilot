@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 from rank_bm25 import BM25Okapi
 
+from paperpilot import constants
 from paperpilot.config import Settings
 from paperpilot.models import Chunk, PaperMetadata, SearchHit
 
@@ -41,17 +42,17 @@ class Vectorizer:
             if prompt_name:
                 kwargs["prompt_name"] = prompt_name
             return self.model.encode(texts, **kwargs).tolist()
-        dim = 384
+        dim = constants.HASH_VECTOR_DIMENSIONS
         output = []
         for text in texts:
             vector = [0.0] * dim
             terms = tokens(text)
-            for n in (1, 2):
+            for n in constants.HASH_NGRAM_SIZES:
                 for i in range(max(0, len(terms) - n + 1)):
                     feature = " ".join(terms[i:i+n])
-                    raw = hashlib.blake2b(feature.encode(), digest_size=8).digest()
-                    idx = int.from_bytes(raw[:4], "little") % dim
-                    vector[idx] += 1.0 if raw[4] % 2 else -1.0
+                    raw = hashlib.blake2b(feature.encode(), digest_size=constants.FEATURE_HASH_DIGEST_BYTES).digest()
+                    idx = int.from_bytes(raw[:constants.FEATURE_HASH_INDEX_BYTES], "little") % dim
+                    vector[idx] += 1.0 if raw[constants.FEATURE_HASH_INDEX_BYTES] % 2 else -1.0
             norm = math.sqrt(sum(x*x for x in vector)) or 1.0
             output.append([x / norm for x in vector])
         return output
@@ -135,7 +136,7 @@ class PaperStore:
         try:
             from qdrant_client import QdrantClient, models
             self.qdrant_models = models
-            self.qdrant = QdrantClient(url=self.settings.qdrant_url, timeout=1.5, check_compatibility=False)
+            self.qdrant = QdrantClient(url=self.settings.qdrant_url, timeout=constants.QDRANT_CONNECT_TIMEOUT_SECONDS, check_compatibility=False)
             self.qdrant.get_collections()
         except Exception as exc:
             self.qdrant = None
@@ -154,8 +155,8 @@ class PaperStore:
                     vectors_config=m.VectorParams(size=len(first_vector), distance=m.Distance.COSINE),
                 )
             ids = list(self._vectors)
-            for start in range(0, len(ids), 256):
-                batch = ids[start:start + 256]
+            for start in range(0, len(ids), constants.QDRANT_UPSERT_BATCH_SIZE):
+                batch = ids[start:start + constants.QDRANT_UPSERT_BATCH_SIZE]
                 self.qdrant.upsert(self.settings.qdrant_collection, points=[
                     m.PointStruct(id=chunk_id, vector=self._vectors[chunk_id], payload=self.chunks[chunk_id].model_dump())
                     for chunk_id in batch if chunk_id in self.chunks
@@ -185,10 +186,13 @@ class PaperStore:
                 log.warning("Could not update Qdrant; local index is available: %s", exc)
         return len(chunks)
 
-    def search(self, query: str, top_k: int = 8, mode: str = "hybrid", dense_weight: float = 0.55) -> list[SearchHit]:
+    def search(self, query: str, top_k: int = constants.DEFAULT_TOP_K, mode: str = "hybrid", dense_weight: float = constants.DEFAULT_DENSE_WEIGHT,
+               paper_ids: list[str] | None = None) -> list[SearchHit]:
         if not self.chunks:
             return []
-        ids = list(self.chunks)
+        ids = [key for key, chunk in self.chunks.items() if paper_ids is None or chunk.paper_id in paper_ids]
+        if not ids:
+            return []
         docs = [tokens(self.chunks[i].text) for i in ids]
         bm25_scores = BM25Okapi(docs).get_scores(tokens(query))
         bm25_order = sorted(range(len(ids)), key=lambda i: bm25_scores[i], reverse=True)
@@ -199,7 +203,7 @@ class PaperStore:
         query_vector = self.vectorizer.encode([query], prompt_name="query")[0]
         dense_scores = {key: sum(a*b for a, b in zip(query_vector, self._vectors[key])) for key in ids}
         dense_order = sorted(ids, key=lambda key: dense_scores[key], reverse=True)
-        if self.qdrant and self.vectorizer.loaded:
+        if self.qdrant and self.vectorizer.loaded and paper_ids is None:
             try:
                 if self.qdrant.collection_exists(self.settings.qdrant_collection):
                     response = self.qdrant.query_points(
@@ -215,7 +219,11 @@ class PaperStore:
                 log.warning("Qdrant dense search failed; using the local vector index: %s", exc)
         dense_rank = {key: len(ids) + 1 for key in ids}
         dense_rank.update({key: rank + 1 for rank, key in enumerate(dense_order)})
-        rrf = {key: 1/(60+bm25_rank[key])*(1-dense_weight) + 1/(60+dense_rank[key])*dense_weight for key in ids}
+        rrf = {
+            key: 1 / (constants.RRF_RANK_OFFSET + bm25_rank[key]) * (1 - dense_weight)
+            + 1 / (constants.RRF_RANK_OFFSET + dense_rank[key]) * dense_weight
+            for key in ids
+        }
         ranked = sorted(ids, key=lambda key: rrf[key], reverse=True)
         hits = [SearchHit(chunk=self.chunks[key], score=rrf[key], sources=["bm25", "dense"])
                 for key in ranked[:max(top_k, self.settings.reranker_top_n)]]
@@ -257,7 +265,7 @@ class PaperStore:
             q = set(tokens(query))
             for hit in hits:
                 terms = set(tokens(hit.chunk.text))
-                hit.score += len(q & terms) / max(1, len(q)) * 0.01
+                hit.score += len(q & terms) / max(1, len(q)) * constants.LEXICAL_RERANK_WEIGHT
             return sorted(hits, key=lambda h: h.score, reverse=True)
 
     def get_paper(self, paper_id: str) -> PaperMetadata | None:

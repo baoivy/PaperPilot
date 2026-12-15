@@ -24,8 +24,7 @@ image = (modal.Image.debian_slim(python_version="3.11")
         "PAPERPILOT_QDRANT_COLLECTION": "paper_chunks_qwen3_0_6b",
         "PAPERPILOT_ALLOW_MODEL_DOWNLOADS": "true",
         "HF_HOME": "/root/.cache/huggingface",
-        "PAPERPILOT_LLM_PROVIDER": "ollama",
-        "PAPERPILOT_LLM_BASE_URL": "http://127.0.0.1:11434/v1",
+        "PAPERPILOT_OLLAMA_BASE_URL": "http://127.0.0.1:11434",
         "PAPERPILOT_LLM_MODEL": "qwen3.5:9b",
         "OLLAMA_HOST": "127.0.0.1:11434",
         "OLLAMA_MODELS": "/root/.ollama/models",
@@ -78,7 +77,7 @@ class CommitOnWrite:
 )
 @modal.asgi_app()
 def paperpilot_api():
-    from paperpilot.ollama_runtime import start_ollama
+    from paperpilot.ollama import start_ollama
     start_ollama("qwen3.5:9b")
     ollama_volume.commit()
     from paperpilot.api import app as fastapi_app

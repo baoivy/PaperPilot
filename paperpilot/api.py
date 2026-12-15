@@ -6,8 +6,8 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from paperpilot import constants
 from paperpilot.agent import ask, build_agent
-from paperpilot.answering import comparison_matrix
 from paperpilot.config import get_settings
 from paperpilot.ingestion import parse_pdf
 from paperpilot.models import PaperMetadata
@@ -36,25 +36,21 @@ app = FastAPI(title="PaperPilot", version="0.1.0", description="Evidence-grounde
 
 
 class QueryRequest(BaseModel):
-    query: str = Field(min_length=2, max_length=2000)
-    top_k: int = Field(default=8, ge=1, le=30)
+    query: str = Field(min_length=constants.QUERY_MIN_CHARS, max_length=constants.REQUEST_TEXT_MAX_CHARS)
+    top_k: int = Field(default=constants.DEFAULT_TOP_K, ge=1, le=constants.SEARCH_MAX_RESULTS)
     mode: str = "hybrid"
 
 
 class AskRequest(BaseModel):
-    question: str = Field(min_length=3, max_length=2000)
-    session_id: str | None = Field(default=None, min_length=1, max_length=128)
-
-
-class CompareRequest(BaseModel):
-    paper_ids: list[str] = Field(min_length=2, max_length=10)
+    question: str = Field(min_length=constants.QUESTION_MIN_CHARS, max_length=constants.REQUEST_TEXT_MAX_CHARS)
+    session_id: str | None = Field(default=None, min_length=1, max_length=constants.SESSION_ID_MAX_CHARS)
 
 
 @app.get("/health")
 def health():
     return {
         "status": "ok", "papers": len(store.all_papers()), "chunks": len(store.chunks),
-        "llm_provider": settings.llm_provider,
+        "llm_runtime": "ollama",
         "llm_model": settings.llm_model,
         "embedding_provider": settings.embedding_provider,
         "embedding_model": settings.embedding_model,
@@ -77,8 +73,8 @@ async def upload_papers(files: list[UploadFile] = File(...)):
         data = await upload.read()
         if not data:
             raise HTTPException(400, f"{upload.filename} is empty")
-        if len(data) > 50 * 1024 * 1024:
-            raise HTTPException(413, f"{upload.filename} exceeds the 50 MB limit")
+        if len(data) > constants.PDF_UPLOAD_MAX_BYTES:
+            raise HTTPException(413, f"{upload.filename} exceeds the {constants.PDF_UPLOAD_MAX_BYTES // constants.MEBIBYTE} MiB limit")
         temp_path = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".pdf", dir=settings.data_dir, delete=False) as temp:
@@ -112,23 +108,6 @@ def search(request: QueryRequest):
 @app.post("/ask")
 async def question_answer(request: AskRequest):
     return (await ask(agent, request.question, request.session_id)).model_dump()
-
-
-@app.post("/compare")
-def compare(request: CompareRequest):
-    if len(set(request.paper_ids)) < 2:
-        raise HTTPException(400, "Choose at least two distinct papers")
-    missing = [pid for pid in request.paper_ids if store.get_paper(pid) is None]
-    if missing:
-        raise HTTPException(404, f"Unknown paper ids: {', '.join(missing)}")
-    hits = []
-    for chunk in store.chunks.values():
-        if chunk.paper_id in request.paper_ids:
-            from paperpilot.models import SearchHit
-            hits.append(SearchHit(chunk=chunk, score=1.0, sources=["paper selection"]))
-    matrix, citations = comparison_matrix(hits)
-    papers = [store.get_paper(pid) for pid in request.paper_ids]
-    return {"papers": [p.model_dump() for p in papers if p], "comparison": matrix, "citations": [c.model_dump() for c in citations]}
 
 
 @app.get("/evidence/{paper_id}/{page}")

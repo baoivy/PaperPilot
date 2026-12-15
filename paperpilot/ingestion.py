@@ -5,6 +5,7 @@ from pathlib import Path
 
 import fitz
 
+from paperpilot import constants
 from paperpilot.models import Chunk, PaperMetadata
 
 
@@ -12,7 +13,8 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _split(text: str, size: int = 900, overlap: int = 120) -> list[str]:
+def _split(text: str, size: int = constants.CHUNK_SIZE_WORDS,
+           overlap: int = constants.CHUNK_OVERLAP_WORDS) -> list[str]:
     words = text.split()
     if not words:
         return []
@@ -31,7 +33,7 @@ def parse_pdf(path: Path) -> tuple[PaperMetadata, list[Chunk]]:
     """Extract page-aware text and conservative metadata; never invent missing fields."""
     if path.suffix.lower() != ".pdf":
         raise ValueError("Only PDF files are supported")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:20]
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:constants.PAPER_ID_HEX_CHARS]
     doc = fitz.open(path)
     try:
         source_pages = [page.get_text("text") for page in doc]
@@ -39,8 +41,8 @@ def parse_pdf(path: Path) -> tuple[PaperMetadata, list[Chunk]]:
         metadata = doc.metadata or {}
         title = _clean(metadata.get("title") or "")
         if not title or title.lower() in {"untitled", "unknown"}:
-            candidates = [line.strip() for line in (source_pages[0].splitlines() if source_pages else []) if len(line.strip()) > 8]
-            title = candidates[0][:240] if candidates else "Unknown title"
+            candidates = [line.strip() for line in (source_pages[0].splitlines() if source_pages else []) if len(line.strip()) >= constants.PDF_TITLE_MIN_LINE_CHARS]
+            title = candidates[0][:constants.PDF_TITLE_MAX_CHARS] if candidates else "Unknown title"
         author_field = _clean(metadata.get("author") or "")
         authors = [a.strip() for a in re.split(r";|,|\band\b", author_field) if a.strip()]
         full_text = "\n".join(source_pages)
@@ -56,7 +58,7 @@ def parse_pdf(path: Path) -> tuple[PaperMetadata, list[Chunk]]:
         refs = []
         ref_text = re.split(r"(?im)^\s*references\s*$", full_text, maxsplit=1)
         if len(ref_text) == 2:
-            refs = [_clean(x) for x in re.split(r"\n\s*\n", ref_text[1]) if len(_clean(x)) > 20][:100]
+            refs = [_clean(x) for x in re.split(r"\n\s*\n", ref_text[1]) if len(_clean(x)) >= constants.PDF_REFERENCE_MIN_CHARS][:constants.PDF_MAX_REFERENCES]
         paper = PaperMetadata(paper_id=digest, title=title, authors=authors, abstract=abstract,
                               year=year, sections=section_names, references=refs, filename=path.name)
         chunks: list[Chunk] = []
