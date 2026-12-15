@@ -10,6 +10,7 @@ venv/
 .modal.toml
 
 # Python and test artifacts
+tests/
 __pycache__/
 *.py[cod]
 .pytest_cache/

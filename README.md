@@ -33,15 +33,14 @@ Open the printed `paperpilot_web` URL. The backend hosts Qwen3.5-9B through Olla
 
 To stop: `modal app stop agenticrag-paperpilot --yes`.
 
-## Tests
+## Evaluation
 
 ```bash
-pip install -e ".[dev]"
-pytest
+pip install -e .
 python -m evaluation.benchmark
 ```
 
-Tests mock model APIs. The benchmark uses synthetic fixtures and hashing embeddings; it does not measure production model quality.
+The benchmark uses synthetic fixtures and hashing embeddings; it does not measure production model quality.
 
 ## Notes
 
