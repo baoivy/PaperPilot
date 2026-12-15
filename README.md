@@ -41,10 +41,3 @@ python -m evaluation.benchmark
 ```
 
 The benchmark uses synthetic fixtures and hashing embeddings; it does not measure production model quality.
-
-## Notes
-
-- Docker includes Qdrant. Modal uses vectors in RAM, rebuilt from paper records on persistent Volumes; it does not deploy Qdrant.
-- Local embedding uses Ollama; Modal embedding uses Sentence Transformers.
-- Visible chat history lasts for the browser session; refreshing does not restore it from SQLite.
-- Text-based PDFs only; OCR is not included. Citation checks use rules and do not guarantee factual support.
