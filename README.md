@@ -2,6 +2,8 @@
 
 Agentic RAG for research papers: discover papers, chat across PDFs, and answer with page-level citations.
 
+![PaperPilot frontend preview with synthetic sample data](image.png)
+
 - **Agent:** LangGraph query planning and retrieval loop, capped at 3 passes.
 - **Retrieval:** BM25 + Qwen3 Embedding 0.6B → RRF → Qwen3 Reranker 0.6B.
 - **Chat:** Streamlit conversation history and session switching; SQLite backend checkpoints.
