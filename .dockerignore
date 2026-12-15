@@ -1,8 +1,0 @@
-.git
-.venv
-.testdeps
-__pycache__
-*.py[cod]
-.env
-data
-.pytest_cache
